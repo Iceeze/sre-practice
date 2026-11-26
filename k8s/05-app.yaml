@@ -44,6 +44,8 @@ spec:
             - configMapRef:
                 name: library-config
           env:
+            - name: VERSION
+              value: v1.2.0
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
@@ -16,7 +17,11 @@ from src.services.base import (
     ServiceError,
 )
 
-app = FastAPI(title="Библиотека", version="1.0.0", lifespan=metrics_lifespan)
+app = FastAPI(
+    title="Библиотека",
+    version=os.getenv("VERSION", "v1.0.0"),
+    lifespan=metrics_lifespan,
+)
 app.middleware("http")(log_requests)
 Instrumentator(
     should_group_status_codes=False,
@@ -47,6 +52,11 @@ async def handle_service_error(_request: Request, error: ServiceError) -> JSONRe
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
     return FileResponse(static_dir / "index.html")
+
+
+@app.get("/version")
+def version() -> dict[str, str]:
+    return {"version": app.version}
 
 
 @app.get("/health/live")

@@ -82,6 +82,55 @@ kubectl -n library rollout status deployment/library --timeout=180s
 
 Применение `05-app.yaml` устанавливает две реплики. Для нового тега обновите его в манифестах приложения и миграций и в Compose. Изменения PostgreSQL применяются отдельно через `kubectl apply -f k8s/03-postgres.yaml`; стратегия `Recreate` перезапускает Pod БД с прежним PVC.
 
+## Доступ через Envoy Gateway в minikube
+
+Выполняйте команды в PowerShell из корня проекта при запущенном Docker Desktop. При первом развёртывании библиотеки выполните разделы 1–3. Если в профиле уже работает образ, собранный до добавления `/version`, сначала выполните раздел «Обновление».
+
+### 1. Установить контроллер
+
+Запустите профиль и проверьте, что Deployment библиотеки показывает `READY 2/2`.
+
+```powershell
+kubectl -n library get deployment/library
+```
+
+Установите Envoy Gateway `v1.10.0`. Манифест релиза включает CRD для Gateway API.
+
+```powershell
+kubectl apply --server-side -f https://github.com/envoyproxy/gateway/releases/download/v1.10.0/install.yaml
+kubectl -n envoy-gateway-system rollout status deployment/envoy-gateway --timeout=5m
+```
+
+### 2. Подключить библиотеку к шлюзу
+
+```powershell
+kubectl apply -f k8s/deploy/gateway.yaml
+kubectl -n library wait --for=condition=Accepted gateway/eg --timeout=3m
+kubectl -n library describe httproute/library
+```
+
+В `Status → Parents` у маршрута для `eg` ожидаются `Accepted=True` и `ResolvedRefs=True`. Первый статус подтверждает привязку к шлюзу, второй — корректную ссылку на сервис библиотеки. Если контроллер ещё не записал статус, повторите последнюю команду.
+
+### 3. Отправить запрос через Envoy
+
+В том же терминале найдите сервис прокси по меткам шлюза и пробросьте его порт. Через `port-forward` можно работать и при `EXTERNAL-IP: <pending>`.
+
+```powershell
+$selector = 'gateway.envoyproxy.io/owning-gateway-namespace=library,gateway.envoyproxy.io/owning-gateway-name=eg'
+kubectl -n envoy-gateway-system wait --for=create service -l $selector --timeout=3m
+$proxy = kubectl -n envoy-gateway-system get service -l $selector -o name
+kubectl -n envoy-gateway-system port-forward $proxy 8888:80
+```
+
+Когда появится `Forwarding from 127.0.0.1:8888`, оставьте терминал открытым. Во втором окне PowerShell выполните:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8888/version
+Invoke-RestMethod http://127.0.0.1:8888/health/ready
+```
+
+Ожидаемые значения — `version = v1.2.0` и `status = ok`. По адресу [127.0.0.1:8888](http://127.0.0.1:8888/) через тот же шлюз открывается интерфейс библиотеки. Для остановки проброса нажмите `Ctrl+C` в первом окне.
+
 ## Наблюдаемость и остановка
 
 - [metrics/README.md](metrics/README.md) — VictoriaMetrics в namespace `metrics`.

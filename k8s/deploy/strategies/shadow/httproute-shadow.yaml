@@ -1,0 +1,25 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: library
+  namespace: library
+spec:
+  parentRefs:
+    - name: eg
+      sectionName: http
+  rules:
+    # Обе версии используют общую БД. Зеркалируем только запросы чтения.
+    - matches:
+        - method: GET
+      backendRefs:
+        - name: library-v1   # отвечает пользователю
+          port: 80
+      filters:
+        - type: RequestMirror
+          requestMirror:
+            backendRef:
+              name: library-v2   # получает копию трафика, ответ отбрасывается
+              port: 80
+    - backendRefs:
+        - name: library-v1
+          port: 80
